@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"runtime"
 	"sync"
 	"time"
@@ -58,7 +57,7 @@ var (
 	hawkMutex         sync.RWMutex
 )
 
-func New(env string, level string, releaseVersion string, output io.Writer) *logger {
+func New(env string, level string, releaseVersion string, output io.Writer, traceLevel string) *logger {
 	l := logrus.New()
 	l.SetOutput(output)
 	l.SetFormatter(&logrus.JSONFormatter{})
@@ -82,10 +81,10 @@ func New(env string, level string, releaseVersion string, output io.Writer) *log
 	catcher := globalHawkCatcher
 	hawkMutex.RUnlock()
 
-	// Parse TRACE_LEVEL from environment
-	traceLevel := parseTraceLevel(os.Getenv("TRACE_LEVEL"))
+	// Parse trace level from parameter
+	traceLvl := parseTraceLevel(traceLevel)
 
-	return &logger{lEntry, env, releaseVersion, catcher, traceLevel}
+	return &logger{lEntry, env, releaseVersion, catcher, traceLvl}
 }
 
 func (l *logger) Infof(ctx context.Context, format string, args ...any) {

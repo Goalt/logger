@@ -9,7 +9,7 @@ A structured logging library for Go applications with Sentry and Hawk integratio
 - **Context Support**: Extract and log fields from context (user_id, chat_id, req_id, user_name)
 - **Sentry Integration**: Optional integration with Sentry for error tracking
 - **Hawk Integration**: Optional integration with Hawk.so for error monitoring
-- **Trace Level Filtering**: Control minimum log level for sending to Sentry/Hawk via TRACE_LEVEL environment variable
+- **Trace Level Filtering**: Control minimum log level for sending to Sentry/Hawk via constructor parameter
 - **Caller Information**: Automatically includes file and line number in logs
 - **Flexible Configuration**: Configurable log level, environment, and output
 
@@ -34,8 +34,8 @@ import (
 )
 
 func main() {
-    // Create a new logger
-    l := logger.New("production", "info", "v1.0.0", os.Stdout)
+    // Create a new logger with trace level "info"
+    l := logger.New("production", "info", "v1.0.0", os.Stdout, "info")
     
     ctx := context.Background()
     
@@ -130,23 +130,26 @@ Default: `"info"`
 
 ## Trace Level
 
-The `TRACE_LEVEL` environment variable controls the minimum log level for sending logs to external monitoring services (Sentry and Hawk). This allows you to filter which logs are sent to these services while still logging everything locally.
+The `traceLevel` parameter in the `New()` constructor controls the minimum log level for sending logs to external monitoring services (Sentry and Hawk). This allows you to filter which logs are sent to these services while still logging everything locally.
 
-- `TRACE_LEVEL=info` - Send all logs (info, warn, error) to Sentry/Hawk (default)
-- `TRACE_LEVEL=warn` - Send only warn and error logs to Sentry/Hawk
-- `TRACE_LEVEL=error` - Send only error logs to Sentry/Hawk
+- `traceLevel="info"` - Send all logs (info, warn, error) to Sentry/Hawk (default)
+- `traceLevel="warn"` - Send only warn and error logs to Sentry/Hawk
+- `traceLevel="error"` - Send only error logs to Sentry/Hawk
 
 **Example:**
 
-```bash
-# Only send errors to Sentry/Hawk, but log everything locally
-export TRACE_LEVEL=error
+```go
+// Only send errors to Sentry/Hawk, but log everything locally
+l := logger.New("production", "info", "v1.0.0", os.Stdout, "error")
 
-# Your application will log info/warn/error locally,
-# but only errors will be sent to Sentry/Hawk
+// Your application will log info/warn/error locally,
+// but only errors will be sent to Sentry/Hawk
+l.Infof(ctx, "This is logged locally only")
+l.Warnf(ctx, "This is also logged locally only")
+l.Errorf(ctx, "This is logged locally AND sent to Sentry/Hawk")
 ```
 
-If `TRACE_LEVEL` is not set or contains an invalid value, it defaults to `info`, meaning all logs will be sent to external services (when configured).
+If `traceLevel` is empty or contains an invalid value, it defaults to `"info"`, meaning all logs will be sent to external services (when configured).
 
 ## Log Format
 
@@ -183,7 +186,7 @@ type Logger interface {
 
 ### Functions
 
-- `New(env string, level string, releaseVersion string, output io.Writer) *logger` - Create a new logger instance
+- `New(env string, level string, releaseVersion string, output io.Writer, traceLevel string) *logger` - Create a new logger instance
 - `InitSentry(dsn string, flushTime time.Duration) (func(), error)` - Initialize Sentry integration
 - `InitHawk(token string, domain string) (func(), error)` - Initialize Hawk integration
 
