@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/codex-team/hawk.go"
 	"github.com/getsentry/sentry-go"
 	"github.com/sirupsen/logrus"
 )
@@ -18,6 +19,7 @@ const (
 	UserName    Field = "user_name"
 
 	sentryID = "sentry_id"
+	hawkID   = "hawk_id"
 )
 
 var ctxFields = map[Field]any{
@@ -40,12 +42,15 @@ type (
 		l              *logrus.Entry
 		env            string
 		releaseVersion string
+		hawkCatcher    *hawk.Catcher
 	}
 
 	Field string
 )
 
 var _ Logger = &logger{}
+
+var globalHawkCatcher *hawk.Catcher
 
 func New(env string, level string, releaseVersion string, output io.Writer) *logger {
 	l := logrus.New()
@@ -66,7 +71,7 @@ func New(env string, level string, releaseVersion string, output io.Writer) *log
 	lEntry := logrus.NewEntry(l)
 	lEntry = lEntry.WithField("env", env)
 	lEntry = lEntry.WithField("release_version", releaseVersion)
-	return &logger{lEntry, env, releaseVersion}
+	return &logger{lEntry, env, releaseVersion, globalHawkCatcher}
 }
 
 func (l *logger) Infof(ctx context.Context, format string, args ...any) {
@@ -74,8 +79,9 @@ func (l *logger) Infof(ctx context.Context, format string, args ...any) {
 	l2 := l.l.WithFields(fields)
 	fields = l2.Data
 
-	id := l.captureEvent(ctx, sentry.LevelInfo, fields, format, args...)
-	l2.WithField(sentryID, id).Infof(format, args...)
+	sentryEventID := l.captureEvent(ctx, sentry.LevelInfo, fields, format, args...)
+	hawkEventID := l.captureEventHawk(ctx, "info", fields, format, args...)
+	l2.WithField(sentryID, sentryEventID).WithField(hawkID, hawkEventID).Infof(format, args...)
 }
 
 func (l *logger) Warnf(ctx context.Context, format string, args ...any) {
@@ -83,8 +89,9 @@ func (l *logger) Warnf(ctx context.Context, format string, args ...any) {
 	l2 := l.l.WithFields(fields)
 	fields = l2.Data
 
-	id := l.captureEvent(ctx, sentry.LevelWarning, fields, format, args...)
-	l2.WithField(sentryID, id).Warnf(format, args...)
+	sentryEventID := l.captureEvent(ctx, sentry.LevelWarning, fields, format, args...)
+	hawkEventID := l.captureEventHawk(ctx, "warning", fields, format, args...)
+	l2.WithField(sentryID, sentryEventID).WithField(hawkID, hawkEventID).Warnf(format, args...)
 }
 
 func (l *logger) Errorf(ctx context.Context, format string, args ...any) {
@@ -92,16 +99,17 @@ func (l *logger) Errorf(ctx context.Context, format string, args ...any) {
 	l2 := l.l.WithFields(fields)
 	fields = l2.Data
 
-	id := l.captureEvent(ctx, sentry.LevelError, fields, format, args...)
-	l2.WithField(sentryID, id).Errorf(format, args...)
+	sentryEventID := l.captureEvent(ctx, sentry.LevelError, fields, format, args...)
+	hawkEventID := l.captureEventHawk(ctx, "error", fields, format, args...)
+	l2.WithField(sentryID, sentryEventID).WithField(hawkID, hawkEventID).Errorf(format, args...)
 }
 
 func (l *logger) WithPrefix(k, v string) Logger {
-	return &logger{l.l.WithField(k, v), l.env, l.releaseVersion}
+	return &logger{l.l.WithField(k, v), l.env, l.releaseVersion, l.hawkCatcher}
 }
 
 func (l *logger) WithError(err error) Logger {
-	return &logger{l.l.WithError(err), l.env, l.releaseVersion}
+	return &logger{l.l.WithError(err), l.env, l.releaseVersion, l.hawkCatcher}
 }
 
 func getFieldsFromContext(ctx context.Context) logrus.Fields {
@@ -141,6 +149,28 @@ func InitSentry(dsn string, flushTime time.Duration) (func(), error) {
 
 	return func() {
 		sentry.Flush(flushTime)
+	}, nil
+}
+
+func InitHawk(token string, domain string) (func(), error) {
+	if token == "" {
+		return func() {}, nil
+	}
+
+	options := hawk.DefaultHawkOptions()
+	options.AccessToken = token
+	options.Domain = domain
+
+	catcher, err := hawk.New(options)
+	if err != nil {
+		return nil, fmt.Errorf("failed to init hawk: %w", err)
+	}
+
+	globalHawkCatcher = catcher
+	go catcher.Run()
+
+	return func() {
+		catcher.Stop()
 	}, nil
 }
 
@@ -190,4 +220,56 @@ func (l *logger) captureEvent(
 	}
 
 	return string(*id)
+}
+
+func (l *logger) captureEventHawk(
+	ctx context.Context,
+	level string,
+	fields logrus.Fields,
+	format string,
+	args ...any,
+) string {
+	if l.hawkCatcher == nil {
+		return ""
+	}
+
+	message := fmt.Sprintf(format, args...)
+	err := fmt.Errorf("[%s] %s", level, message)
+
+	// Prepare context data
+	contextData := make(map[string]interface{})
+	for k, v := range fields {
+		if errVal, ok := v.(error); ok {
+			contextData[k] = errVal.Error()
+			continue
+		}
+		contextData[k] = v
+	}
+
+	// Build options for Hawk
+	options := []hawk.HawkAdditionalParams{
+		hawk.WithContext(contextData),
+		hawk.WithRelease(l.releaseVersion),
+	}
+
+	// Add user information if available
+	if val, ok := fields[string(UserIDField)].(string); ok {
+		userName := ""
+		if nameVal, nameOk := fields[string(UserName)].(string); nameOk {
+			userName = nameVal
+		}
+		options = append(options, hawk.WithUser(hawk.AffectedUser{
+			Id:   val,
+			Name: userName,
+		}))
+	}
+
+	// Catch the error
+	catchErr := l.hawkCatcher.Catch(err, options...)
+	if catchErr != nil {
+		// If we fail to send to Hawk, we don't want to fail the logging
+		return ""
+	}
+
+	return "sent"
 }

@@ -1,6 +1,6 @@
 # logger
 
-A structured logging library for Go applications with Sentry integration support.
+A structured logging library for Go applications with Sentry and Hawk integration support.
 
 ## Features
 
@@ -8,6 +8,7 @@ A structured logging library for Go applications with Sentry integration support
 - **Log Levels**: Support for Info, Warn, and Error levels
 - **Context Support**: Extract and log fields from context (user_id, chat_id, req_id, user_name)
 - **Sentry Integration**: Optional integration with Sentry for error tracking
+- **Hawk Integration**: Optional integration with Hawk.so for error monitoring
 - **Caller Information**: Automatically includes file and line number in logs
 - **Flexible Configuration**: Configurable log level, environment, and output
 
@@ -82,6 +83,42 @@ defer cleanup()
 l.Errorf(ctx, "Critical error occurred")
 ```
 
+### Hawk Integration
+
+```go
+// Initialize Hawk
+cleanup, err := logger.InitHawk("your-hawk-token", "hawk.so")
+if err != nil {
+    log.Fatal(err)
+}
+defer cleanup()
+
+// Logs will now also be sent to Hawk
+l.Errorf(ctx, "Critical error occurred")
+```
+
+### Using Both Sentry and Hawk
+
+```go
+import "time"
+
+// Initialize both Sentry and Hawk
+sentryCleanup, err := logger.InitSentry("https://your-sentry-dsn@sentry.io/project", 5*time.Second)
+if err != nil {
+    log.Fatal(err)
+}
+defer sentryCleanup()
+
+hawkCleanup, err := logger.InitHawk("your-hawk-token", "hawk.so")
+if err != nil {
+    log.Fatal(err)
+}
+defer hawkCleanup()
+
+// Logs will now be sent to both Sentry and Hawk
+l.Errorf(ctx, "Critical error occurred")
+```
+
 ## Log Levels
 
 - `"info"` - Info level and above
@@ -127,6 +164,7 @@ type Logger interface {
 
 - `New(env string, level string, releaseVersion string, output io.Writer) *logger` - Create a new logger instance
 - `InitSentry(dsn string, flushTime time.Duration) (func(), error)` - Initialize Sentry integration
+- `InitHawk(token string, domain string) (func(), error)` - Initialize Hawk integration
 
 ### Context Fields
 
