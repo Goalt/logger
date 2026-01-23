@@ -3,6 +3,7 @@ module github.com/Goalt/logger
 go 1.22
 
 require (
+	github.com/codex-team/hawk.go v1.2.2
 	github.com/getsentry/sentry-go v0.25.0
 	github.com/sirupsen/logrus v1.9.3
 	github.com/stretchr/testify v1.8.4
@@ -10,7 +11,6 @@ require (
 
 require (
 	github.com/cenkalti/backoff/v4 v4.1.0 // indirect
-	github.com/codex-team/hawk.go v1.2.2 // indirect
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/gobwas/httphead v0.1.0 // indirect
 	github.com/gobwas/pool v0.2.1 // indirect
