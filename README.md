@@ -1,1 +1,140 @@
 # logger
+
+A structured logging library for Go applications with Sentry integration support.
+
+## Features
+
+- **Structured Logging**: JSON-formatted logs with contextual fields
+- **Log Levels**: Support for Info, Warn, and Error levels
+- **Context Support**: Extract and log fields from context (user_id, chat_id, req_id, user_name)
+- **Sentry Integration**: Optional integration with Sentry for error tracking
+- **Caller Information**: Automatically includes file and line number in logs
+- **Flexible Configuration**: Configurable log level, environment, and output
+
+## Installation
+
+```bash
+go get github.com/Goalt/logger
+```
+
+## Usage
+
+### Basic Usage
+
+```go
+package main
+
+import (
+    "context"
+    "os"
+    
+    "github.com/Goalt/logger/internal/logger"
+)
+
+func main() {
+    // Create a new logger
+    l := logger.New("production", "info", "v1.0.0", os.Stdout)
+    
+    ctx := context.Background()
+    
+    // Log messages
+    l.Infof(ctx, "Application started")
+    l.Warnf(ctx, "Warning: %s", "something happened")
+    l.Errorf(ctx, "Error occurred: %s", "details")
+}
+```
+
+### With Context Fields
+
+```go
+// Add context fields
+ctx = context.WithValue(ctx, logger.UserIDField, "user123")
+ctx = context.WithValue(ctx, logger.ChatIDField, "chat456")
+ctx = context.WithValue(ctx, logger.ReqID, "req789")
+ctx = context.WithValue(ctx, logger.UserName, "john_doe")
+
+l.Infof(ctx, "User action performed")
+```
+
+### With Prefix and Error
+
+```go
+// Add a prefix to all log messages
+appLogger := l.WithPrefix("component", "auth-service")
+
+// Log with error context
+appLogger.WithError(err).Errorf(ctx, "Failed to authenticate user")
+```
+
+### Sentry Integration
+
+```go
+import "time"
+
+// Initialize Sentry
+cleanup, err := logger.InitSentry("https://your-sentry-dsn@sentry.io/project", 5*time.Second)
+if err != nil {
+    log.Fatal(err)
+}
+defer cleanup()
+
+// Logs will now also be sent to Sentry
+l.Errorf(ctx, "Critical error occurred")
+```
+
+## Log Levels
+
+- `"info"` - Info level and above
+- `"warn"` - Warning level and above
+- `"error"` - Error level only
+
+Default: `"info"`
+
+## Log Format
+
+Logs are output in JSON format with the following fields:
+
+```json
+{
+  "env": "production",
+  "release_version": "v1.0.0",
+  "level": "info",
+  "msg": "Application started",
+  "func": "/path/to/file.go:42",
+  "time": "2026-01-23T19:43:53Z",
+  "user_id": "user123",
+  "chat_id": "chat456",
+  "req_id": "req789",
+  "user_name": "john_doe"
+}
+```
+
+## API
+
+### Logger Interface
+
+```go
+type Logger interface {
+    Infof(ctx context.Context, format string, args ...any)
+    Warnf(ctx context.Context, format string, args ...any)
+    Errorf(ctx context.Context, format string, args ...any)
+    WithPrefix(k, v string) Logger
+    WithError(err error) Logger
+}
+```
+
+### Functions
+
+- `New(env string, level string, releaseVersion string, output io.Writer) *logger` - Create a new logger instance
+- `InitSentry(dsn string, flushTime time.Duration) (func(), error)` - Initialize Sentry integration
+
+### Context Fields
+
+- `UserIDField` - User ID from context
+- `ChatIDField` - Chat ID from context
+- `ReqID` - Request ID from context
+- `UserName` - User name from context
+
+## License
+
+MIT
