@@ -9,6 +9,7 @@ A structured logging library for Go applications with Sentry and Hawk integratio
 - **Context Support**: Extract and log fields from context (user_id, chat_id, req_id, user_name)
 - **Sentry Integration**: Optional integration with Sentry for error tracking
 - **Hawk Integration**: Optional integration with Hawk.so for error monitoring
+- **Trace Level Filtering**: Control minimum log level for sending to Sentry/Hawk via TRACE_LEVEL environment variable
 - **Caller Information**: Automatically includes file and line number in logs
 - **Flexible Configuration**: Configurable log level, environment, and output
 
@@ -126,6 +127,26 @@ l.Errorf(ctx, "Critical error occurred")
 - `"error"` - Error level only
 
 Default: `"info"`
+
+## Trace Level
+
+The `TRACE_LEVEL` environment variable controls the minimum log level for sending logs to external monitoring services (Sentry and Hawk). This allows you to filter which logs are sent to these services while still logging everything locally.
+
+- `TRACE_LEVEL=info` - Send all logs (info, warn, error) to Sentry/Hawk (default)
+- `TRACE_LEVEL=warn` - Send only warn and error logs to Sentry/Hawk
+- `TRACE_LEVEL=error` - Send only error logs to Sentry/Hawk
+
+**Example:**
+
+```bash
+# Only send errors to Sentry/Hawk, but log everything locally
+export TRACE_LEVEL=error
+
+# Your application will log info/warn/error locally,
+# but only errors will be sent to Sentry/Hawk
+```
+
+If `TRACE_LEVEL` is not set or contains an invalid value, it defaults to `info`, meaning all logs will be sent to external services (when configured).
 
 ## Log Format
 
