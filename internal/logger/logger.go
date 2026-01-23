@@ -44,6 +44,7 @@ type (
 		env            string
 		releaseVersion string
 		hawkCatcher    *hawk.Catcher
+		traceLevel     logrus.Level
 	}
 
 	Field string
@@ -56,7 +57,7 @@ var (
 	hawkMutex         sync.RWMutex
 )
 
-func New(env string, level string, releaseVersion string, output io.Writer) *logger {
+func New(env string, level string, releaseVersion string, output io.Writer, traceLevel string) *logger {
 	l := logrus.New()
 	l.SetOutput(output)
 	l.SetFormatter(&logrus.JSONFormatter{})
@@ -80,7 +81,10 @@ func New(env string, level string, releaseVersion string, output io.Writer) *log
 	catcher := globalHawkCatcher
 	hawkMutex.RUnlock()
 
-	return &logger{lEntry, env, releaseVersion, catcher}
+	// Parse trace level from parameter
+	traceLvl := parseTraceLevel(traceLevel)
+
+	return &logger{lEntry, env, releaseVersion, catcher, traceLvl}
 }
 
 func (l *logger) Infof(ctx context.Context, format string, args ...any) {
@@ -114,11 +118,11 @@ func (l *logger) Errorf(ctx context.Context, format string, args ...any) {
 }
 
 func (l *logger) WithPrefix(k, v string) Logger {
-	return &logger{l.l.WithField(k, v), l.env, l.releaseVersion, l.hawkCatcher}
+	return &logger{l.l.WithField(k, v), l.env, l.releaseVersion, l.hawkCatcher, l.traceLevel}
 }
 
 func (l *logger) WithError(err error) Logger {
-	return &logger{l.l.WithError(err), l.env, l.releaseVersion, l.hawkCatcher}
+	return &logger{l.l.WithError(err), l.env, l.releaseVersion, l.hawkCatcher, l.traceLevel}
 }
 
 func getFieldsFromContext(ctx context.Context) logrus.Fields {
@@ -140,6 +144,20 @@ func getFieldsFromContext(ctx context.Context) logrus.Fields {
 	result["func"] = val
 
 	return result
+}
+
+func parseTraceLevel(level string) logrus.Level {
+	switch level {
+	case "info":
+		return logrus.InfoLevel
+	case "warn":
+		return logrus.WarnLevel
+	case "error":
+		return logrus.ErrorLevel
+	default:
+		// Default to InfoLevel if not specified or invalid
+		return logrus.InfoLevel
+	}
 }
 
 func InitSentry(dsn string, flushTime time.Duration) (func(), error) {
@@ -197,6 +215,26 @@ func (l *logger) captureEvent(
 		return ""
 	}
 
+	// Convert sentry.Level to logrus.Level for comparison
+	var logLevel logrus.Level
+	switch level {
+	case sentry.LevelInfo:
+		logLevel = logrus.InfoLevel
+	case sentry.LevelWarning:
+		logLevel = logrus.WarnLevel
+	case sentry.LevelError:
+		logLevel = logrus.ErrorLevel
+	default:
+		logLevel = logrus.InfoLevel
+	}
+
+	// Check if the log level meets the trace level threshold
+	// Lower numeric values in logrus mean more severe logs
+	// Only send if logLevel is at or more severe than traceLevel
+	if logLevel > l.traceLevel {
+		return ""
+	}
+
 	event := sentry.NewEvent()
 	event.Level = level
 	event.Message = fmt.Sprintf(format, args...)
@@ -242,6 +280,26 @@ func (l *logger) captureEventHawk(
 	args ...any,
 ) string {
 	if l.hawkCatcher == nil {
+		return ""
+	}
+
+	// Convert level string to logrus.Level for comparison
+	var logLevel logrus.Level
+	switch level {
+	case "info":
+		logLevel = logrus.InfoLevel
+	case "warning":
+		logLevel = logrus.WarnLevel
+	case "error":
+		logLevel = logrus.ErrorLevel
+	default:
+		logLevel = logrus.InfoLevel
+	}
+
+	// Check if the log level meets the trace level threshold
+	// Lower numeric values in logrus mean more severe logs
+	// Only send if logLevel is at or more severe than traceLevel
+	if logLevel > l.traceLevel {
 		return ""
 	}
 
