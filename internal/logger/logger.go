@@ -75,11 +75,11 @@ func New(env string, level string, releaseVersion string, output io.Writer) *log
 	lEntry := logrus.NewEntry(l)
 	lEntry = lEntry.WithField("env", env)
 	lEntry = lEntry.WithField("release_version", releaseVersion)
-	
+
 	hawkMutex.RLock()
 	catcher := globalHawkCatcher
 	hawkMutex.RUnlock()
-	
+
 	return &logger{lEntry, env, releaseVersion, catcher}
 }
 
@@ -178,7 +178,7 @@ func InitHawk(token string, domain string) (func(), error) {
 	hawkMutex.Lock()
 	globalHawkCatcher = catcher
 	hawkMutex.Unlock()
-	
+
 	go catcher.Run()
 
 	return func() {
