@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/codex-team/hawk.go"
@@ -50,7 +51,10 @@ type (
 
 var _ Logger = &logger{}
 
-var globalHawkCatcher *hawk.Catcher
+var (
+	globalHawkCatcher *hawk.Catcher
+	hawkMutex         sync.RWMutex
+)
 
 func New(env string, level string, releaseVersion string, output io.Writer) *logger {
 	l := logrus.New()
@@ -71,7 +75,12 @@ func New(env string, level string, releaseVersion string, output io.Writer) *log
 	lEntry := logrus.NewEntry(l)
 	lEntry = lEntry.WithField("env", env)
 	lEntry = lEntry.WithField("release_version", releaseVersion)
-	return &logger{lEntry, env, releaseVersion, globalHawkCatcher}
+	
+	hawkMutex.RLock()
+	catcher := globalHawkCatcher
+	hawkMutex.RUnlock()
+	
+	return &logger{lEntry, env, releaseVersion, catcher}
 }
 
 func (l *logger) Infof(ctx context.Context, format string, args ...any) {
@@ -166,7 +175,10 @@ func InitHawk(token string, domain string) (func(), error) {
 		return nil, fmt.Errorf("failed to init hawk: %w", err)
 	}
 
+	hawkMutex.Lock()
 	globalHawkCatcher = catcher
+	hawkMutex.Unlock()
+	
 	go catcher.Run()
 
 	return func() {
@@ -271,5 +283,6 @@ func (l *logger) captureEventHawk(
 		return ""
 	}
 
-	return "sent"
+	// Return timestamp-based ID for tracking
+	return fmt.Sprintf("hawk_%d", time.Now().UnixNano())
 }
