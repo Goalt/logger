@@ -53,3 +53,20 @@ func TestSentry(t *testing.T) {
 	// l.Warnf(ctx, "test warn %s", "abc")
 	l.WithError(errors.New("some error")).Errorf(ctx, "test error %s", "abc")
 }
+
+func TestHawk(t *testing.T) {
+	f, err := InitHawk("", "")
+	require.NoError(t, err)
+	defer f()
+
+	L := New("test", "info", "unknown", os.Stdout)
+	var l Logger = L
+	l = l.WithPrefix("app-name", "test-app")
+
+	ctx := context.Background()
+	ctx = context.WithValue(ctx, UserIDField, "123")
+	ctx = context.WithValue(ctx, ChatIDField, "456")
+	ctx = context.WithValue(ctx, ReqID, "789an")
+
+	l.WithError(errors.New("some error")).Errorf(ctx, "test error %s", "abc")
+}
