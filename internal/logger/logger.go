@@ -229,7 +229,9 @@ func (l *logger) captureEvent(
 	}
 
 	// Check if the log level meets the trace level threshold
-	if logLevel < l.traceLevel {
+	// Lower numeric values in logrus mean more severe logs
+	// Only send if logLevel is at or more severe than traceLevel
+	if logLevel > l.traceLevel {
 		return ""
 	}
 
@@ -295,7 +297,9 @@ func (l *logger) captureEventHawk(
 	}
 
 	// Check if the log level meets the trace level threshold
-	if logLevel < l.traceLevel {
+	// Lower numeric values in logrus mean more severe logs
+	// Only send if logLevel is at or more severe than traceLevel
+	if logLevel > l.traceLevel {
 		return ""
 	}
 
