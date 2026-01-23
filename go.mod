@@ -1,6 +1,6 @@
 module github.com/Goalt/logger
 
-go 1.24.12
+go 1.22
 
 require (
 	github.com/getsentry/sentry-go v0.25.0
