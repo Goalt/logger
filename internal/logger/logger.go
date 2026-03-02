@@ -14,21 +14,12 @@ import (
 )
 
 const (
-	UserIDField Field = "user_id"
-	ChatIDField Field = "chat_id"
-	ReqID       Field = "req_id"
-	UserName    Field = "user_name"
+	UserIDField   Field = "user_id"
+	UserNameField Field = "user_name"
 
 	sentryID = "sentry_id"
 	hawkID   = "hawk_id"
 )
-
-var ctxFields = map[Field]any{
-	UserIDField: nil,
-	ChatIDField: nil,
-	ReqID:       nil,
-	UserName:    nil,
-}
 
 type (
 	Logger interface {
@@ -45,6 +36,7 @@ type (
 		releaseVersion string
 		hawkCatcher    *hawk.Catcher
 		traceLevel     logrus.Level
+		ctxFields      map[Field]any
 	}
 
 	Field string
@@ -57,7 +49,14 @@ var (
 	hawkMutex         sync.RWMutex
 )
 
-func New(env string, level string, releaseVersion string, output io.Writer, traceLevel string) *logger {
+func New(
+	env string,
+	level string,
+	releaseVersion string,
+	output io.Writer,
+	traceLevel string,
+	ctxFields map[Field]any,
+) *logger {
 	l := logrus.New()
 	l.SetOutput(output)
 	l.SetFormatter(&logrus.JSONFormatter{})
@@ -84,11 +83,11 @@ func New(env string, level string, releaseVersion string, output io.Writer, trac
 	// Parse trace level from parameter
 	traceLvl := parseTraceLevel(traceLevel)
 
-	return &logger{lEntry, env, releaseVersion, catcher, traceLvl}
+	return &logger{lEntry, env, releaseVersion, catcher, traceLvl, ctxFields}
 }
 
 func (l *logger) Infof(ctx context.Context, format string, args ...any) {
-	fields := getFieldsFromContext(ctx)
+	fields := l.getFieldsFromContext(ctx)
 	l2 := l.l.WithFields(fields)
 	fields = l2.Data
 
@@ -98,7 +97,7 @@ func (l *logger) Infof(ctx context.Context, format string, args ...any) {
 }
 
 func (l *logger) Warnf(ctx context.Context, format string, args ...any) {
-	fields := getFieldsFromContext(ctx)
+	fields := l.getFieldsFromContext(ctx)
 	l2 := l.l.WithFields(fields)
 	fields = l2.Data
 
@@ -108,7 +107,7 @@ func (l *logger) Warnf(ctx context.Context, format string, args ...any) {
 }
 
 func (l *logger) Errorf(ctx context.Context, format string, args ...any) {
-	fields := getFieldsFromContext(ctx)
+	fields := l.getFieldsFromContext(ctx)
 	l2 := l.l.WithFields(fields)
 	fields = l2.Data
 
@@ -118,19 +117,29 @@ func (l *logger) Errorf(ctx context.Context, format string, args ...any) {
 }
 
 func (l *logger) WithPrefix(k, v string) Logger {
-	return &logger{l.l.WithField(k, v), l.env, l.releaseVersion, l.hawkCatcher, l.traceLevel}
+	return &logger{l.l.WithField(k, v), l.env, l.releaseVersion, l.hawkCatcher, l.traceLevel, l.ctxFields}
 }
 
 func (l *logger) WithError(err error) Logger {
-	return &logger{l.l.WithError(err), l.env, l.releaseVersion, l.hawkCatcher, l.traceLevel}
+	return &logger{l.l.WithError(err), l.env, l.releaseVersion, l.hawkCatcher, l.traceLevel, l.ctxFields}
 }
 
-func getFieldsFromContext(ctx context.Context) logrus.Fields {
+func (l *logger) getFieldsFromContext(ctx context.Context) logrus.Fields {
 	result := make(logrus.Fields)
-	for fieldName := range ctxFields {
+	for fieldName := range l.ctxFields {
 		if val := ctx.Value(fieldName); val != nil {
 			result[string(fieldName)] = val
 		}
+	}
+
+	// set user_id
+	if val := ctx.Value(UserIDField); val != nil {
+		result[string(UserIDField)] = val
+	}
+
+	// set user_name
+	if val := ctx.Value(UserNameField); val != nil {
+		result[string(UserNameField)] = val
 	}
 
 	// set report caller
@@ -273,7 +282,7 @@ func (l *logger) captureEvent(
 }
 
 func (l *logger) captureEventHawk(
-	ctx context.Context,
+	_ context.Context,
 	level string,
 	fields logrus.Fields,
 	format string,
@@ -325,7 +334,7 @@ func (l *logger) captureEventHawk(
 	// Add user information if available
 	if val, ok := fields[string(UserIDField)].(string); ok {
 		userName := ""
-		if nameVal, nameOk := fields[string(UserName)].(string); nameOk {
+		if nameVal, nameOk := fields[string(UserNameField)].(string); nameOk {
 			userName = nameVal
 		}
 		options = append(options, hawk.WithUser(hawk.AffectedUser{
