@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Goalt/logger/internal/logger"
+	"github.com/Goalt/logger/logger"
 	"github.com/stretchr/testify/require"
 )
 
