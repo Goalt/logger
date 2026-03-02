@@ -41,6 +41,16 @@ func TestWithPrefix(t *testing.T) {
 	require.Regexp(t, regexp.MustCompile(`^{"app-name":"test-app","env":"test","func":"[^"]+","hawk_id":"","level":"warning","msg":"test info","release_version":"unknown","sentry_id":"","time":"[^"]+"}\n$`), buf.String())
 }
 
+func TestWithCustomFields(t *testing.T) {
+	var CustomField logger.Field = "custom_field"
+	ctx := context.WithValue(context.Background(), CustomField, "some_value_custom")
+
+	buf := &bytes.Buffer{}
+	l := logger.New("test", "info", "unknown", buf, "", map[logger.Field]any{CustomField: nil})
+	l.Warnf(ctx, "test %s", "info")
+	require.Regexp(t, regexp.MustCompile(`^{"custom_field":"some_value_custom","env":"test","func":"[^"]+","hawk_id":"","level":"warning","msg":"test info","release_version":"unknown","sentry_id":"","time":"[^"]+"}\n$`), buf.String())
+}
+
 func TestWithError(t *testing.T) {
 	buf := &bytes.Buffer{}
 	l := logger.New("test", "info", "unknown", buf, "", nil).WithPrefix("app-name", "test-app")
