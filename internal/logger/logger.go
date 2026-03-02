@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	UserIDField Field = "user_id"
-	UserName    Field = "user_name"
+	UserIDField   Field = "user_id"
+	UserNameField Field = "user_name"
 
 	sentryID = "sentry_id"
 	hawkID   = "hawk_id"
@@ -138,8 +138,8 @@ func (l *logger) getFieldsFromContext(ctx context.Context) logrus.Fields {
 	}
 
 	// set user_name
-	if val := ctx.Value(UserName); val != nil {
-		result[string(UserName)] = val
+	if val := ctx.Value(UserNameField); val != nil {
+		result[string(UserNameField)] = val
 	}
 
 	// set report caller
@@ -282,7 +282,7 @@ func (l *logger) captureEvent(
 }
 
 func (l *logger) captureEventHawk(
-	ctx context.Context,
+	_ context.Context,
 	level string,
 	fields logrus.Fields,
 	format string,
@@ -334,7 +334,7 @@ func (l *logger) captureEventHawk(
 	// Add user information if available
 	if val, ok := fields[string(UserIDField)].(string); ok {
 		userName := ""
-		if nameVal, nameOk := fields[string(UserName)].(string); nameOk {
+		if nameVal, nameOk := fields[string(UserNameField)].(string); nameOk {
 			userName = nameVal
 		}
 		options = append(options, hawk.WithUser(hawk.AffectedUser{
