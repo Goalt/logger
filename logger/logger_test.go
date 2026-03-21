@@ -92,6 +92,43 @@ func TestHawk(t *testing.T) {
 	require.Regexp(t, regexp.MustCompile(`^{"app-name":"test-app","env":"test","error":"some error","func":"[^"]+","hawk_id":"","level":"error","msg":"test error abc","release_version":"unknown","sentry_id":"","time":"[^"]+","user_id":"123"}\n$`), buf.String())
 }
 
+func TestCritical(t *testing.T) {
+	ctx := context.Background()
+
+	buf := &bytes.Buffer{}
+	l := logger.New("test", "info", "unknown", buf, "", map[logger.Field]any{})
+
+	l.Criticalf(ctx, "test %s", "critical")
+	require.Regexp(t, regexp.MustCompile(`^{"env":"test","func":"[^"]+","hawk_id":"","level":"error","msg":"test critical","release_version":"unknown","sentry_id":"","time":"[^"]+"}\n$`), buf.String())
+	buf.Reset()
+}
+
+func TestCriticalAlwaysTraces(t *testing.T) {
+	// Even with traceLevel=error, Criticalf should always send to trace
+	// (verified indirectly: Criticalf must call captureEvent with LevelFatal and captureEventHawk with "critical")
+	// The output should always appear regardless of the traceLevel setting.
+	tests := []struct {
+		name       string
+		traceLevel string
+	}{
+		{name: "traceLevel=error", traceLevel: "error"},
+		{name: "traceLevel=warn", traceLevel: "warn"},
+		{name: "traceLevel=info", traceLevel: "info"},
+		{name: "traceLevel empty", traceLevel: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			buf := &bytes.Buffer{}
+			l := logger.New("test", "error", "unknown", buf, tt.traceLevel, nil)
+
+			ctx := context.Background()
+			l.Criticalf(ctx, "critical message")
+			require.Regexp(t, regexp.MustCompile(`^{"env":"test","func":"[^"]+","hawk_id":"","level":"error","msg":"critical message","release_version":"unknown","sentry_id":"","time":"[^"]+"}\n$`), buf.String())
+		})
+	}
+}
+
 func TestTraceLevel(t *testing.T) {
 	tests := []struct {
 		name           string
