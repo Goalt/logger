@@ -1,9 +1,12 @@
 package logger
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"runtime"
 	"sync"
 	"time"
@@ -17,8 +20,9 @@ const (
 	UserIDField   Field = "user_id"
 	UserNameField Field = "user_name"
 
-	sentryID = "sentry_id"
-	hawkID   = "hawk_id"
+	sentryID   = "sentry_id"
+	hawkID     = "hawk_id"
+	telegramID = "telegram_id"
 )
 
 type (
@@ -32,12 +36,19 @@ type (
 	}
 
 	logger struct {
-		l              *logrus.Entry
-		env            string
-		releaseVersion string
-		hawkCatcher    *hawk.Catcher
-		traceLevel     logrus.Level
-		ctxFields      map[Field]any
+		l                *logrus.Entry
+		env              string
+		releaseVersion   string
+		hawkCatcher      *hawk.Catcher
+		telegramNotifier *telegramNotifier
+		traceLevel       logrus.Level
+		ctxFields        map[Field]any
+	}
+
+	telegramNotifier struct {
+		botToken string
+		chatID   string
+		client   *http.Client
 	}
 
 	Field string
@@ -46,8 +57,10 @@ type (
 var _ Logger = &logger{}
 
 var (
-	globalHawkCatcher *hawk.Catcher
-	hawkMutex         sync.RWMutex
+	globalHawkCatcher      *hawk.Catcher
+	hawkMutex              sync.RWMutex
+	globalTelegramNotifier *telegramNotifier
+	telegramMutex          sync.RWMutex
 )
 
 func New(
@@ -81,10 +94,14 @@ func New(
 	catcher := globalHawkCatcher
 	hawkMutex.RUnlock()
 
+	telegramMutex.RLock()
+	tgNotifier := globalTelegramNotifier
+	telegramMutex.RUnlock()
+
 	// Parse trace level from parameter
 	traceLvl := parseTraceLevel(traceLevel)
 
-	return &logger{lEntry, env, releaseVersion, catcher, traceLvl, ctxFields}
+	return &logger{lEntry, env, releaseVersion, catcher, tgNotifier, traceLvl, ctxFields}
 }
 
 func (l *logger) Infof(ctx context.Context, format string, args ...any) {
@@ -94,7 +111,8 @@ func (l *logger) Infof(ctx context.Context, format string, args ...any) {
 
 	sentryEventID := l.captureEvent(ctx, sentry.LevelInfo, fields, format, args...)
 	hawkEventID := l.captureEventHawk(ctx, "info", fields, format, args...)
-	l2.WithField(sentryID, sentryEventID).WithField(hawkID, hawkEventID).Infof(format, args...)
+	telegramEventID := l.captureEventTelegram(ctx, "info", fields, format, args...)
+	l2.WithField(sentryID, sentryEventID).WithField(hawkID, hawkEventID).WithField(telegramID, telegramEventID).Infof(format, args...)
 }
 
 func (l *logger) Warnf(ctx context.Context, format string, args ...any) {
@@ -104,7 +122,8 @@ func (l *logger) Warnf(ctx context.Context, format string, args ...any) {
 
 	sentryEventID := l.captureEvent(ctx, sentry.LevelWarning, fields, format, args...)
 	hawkEventID := l.captureEventHawk(ctx, "warning", fields, format, args...)
-	l2.WithField(sentryID, sentryEventID).WithField(hawkID, hawkEventID).Warnf(format, args...)
+	telegramEventID := l.captureEventTelegram(ctx, "warning", fields, format, args...)
+	l2.WithField(sentryID, sentryEventID).WithField(hawkID, hawkEventID).WithField(telegramID, telegramEventID).Warnf(format, args...)
 }
 
 func (l *logger) Errorf(ctx context.Context, format string, args ...any) {
@@ -114,7 +133,8 @@ func (l *logger) Errorf(ctx context.Context, format string, args ...any) {
 
 	sentryEventID := l.captureEvent(ctx, sentry.LevelError, fields, format, args...)
 	hawkEventID := l.captureEventHawk(ctx, "error", fields, format, args...)
-	l2.WithField(sentryID, sentryEventID).WithField(hawkID, hawkEventID).Errorf(format, args...)
+	telegramEventID := l.captureEventTelegram(ctx, "error", fields, format, args...)
+	l2.WithField(sentryID, sentryEventID).WithField(hawkID, hawkEventID).WithField(telegramID, telegramEventID).Errorf(format, args...)
 }
 
 func (l *logger) Criticalf(ctx context.Context, format string, args ...any) {
@@ -129,11 +149,11 @@ func (l *logger) Criticalf(ctx context.Context, format string, args ...any) {
 }
 
 func (l *logger) WithPrefix(k, v string) Logger {
-	return &logger{l.l.WithField(k, v), l.env, l.releaseVersion, l.hawkCatcher, l.traceLevel, l.ctxFields}
+	return &logger{l.l.WithField(k, v), l.env, l.releaseVersion, l.hawkCatcher, l.telegramNotifier, l.traceLevel, l.ctxFields}
 }
 
 func (l *logger) WithError(err error) Logger {
-	return &logger{l.l.WithError(err), l.env, l.releaseVersion, l.hawkCatcher, l.traceLevel, l.ctxFields}
+	return &logger{l.l.WithError(err), l.env, l.releaseVersion, l.hawkCatcher, l.telegramNotifier, l.traceLevel, l.ctxFields}
 }
 
 func (l *logger) getFieldsFromContext(ctx context.Context) logrus.Fields {
@@ -222,6 +242,28 @@ func InitHawk(token string, domain string) (func(), error) {
 
 	return func() {
 		catcher.Stop()
+	}, nil
+}
+
+func InitTelegram(botToken string, chatID string) (func(), error) {
+	if botToken == "" || chatID == "" {
+		return func() {}, nil
+	}
+
+	notifier := &telegramNotifier{
+		botToken: botToken,
+		chatID:   chatID,
+		client:   &http.Client{Timeout: 10 * time.Second},
+	}
+
+	telegramMutex.Lock()
+	globalTelegramNotifier = notifier
+	telegramMutex.Unlock()
+
+	return func() {
+		telegramMutex.Lock()
+		globalTelegramNotifier = nil
+		telegramMutex.Unlock()
 	}, nil
 }
 
@@ -366,4 +408,92 @@ func (l *logger) captureEventHawk(
 
 	// Return timestamp-based ID for tracking
 	return fmt.Sprintf("hawk_%d", time.Now().UnixNano())
+}
+
+func (l *logger) captureEventTelegram(
+	_ context.Context,
+	level string,
+	fields logrus.Fields,
+	format string,
+	args ...any,
+) string {
+	if l.telegramNotifier == nil {
+		return ""
+	}
+
+	// Convert level string to logrus.Level for comparison
+	var logLevel logrus.Level
+	switch level {
+	case "info":
+		logLevel = logrus.InfoLevel
+	case "warning":
+		logLevel = logrus.WarnLevel
+	case "error":
+		logLevel = logrus.ErrorLevel
+	default:
+		logLevel = logrus.InfoLevel
+	}
+
+	// Only send if logLevel is at or more severe than traceLevel
+	if logLevel > l.traceLevel {
+		return ""
+	}
+
+	message := fmt.Sprintf(format, args...)
+
+	// Build context info for JSON details
+	details := map[string]interface{}{
+		"env":     l.env,
+		"release": l.releaseVersion,
+		"level":   level,
+	}
+	for k, v := range fields {
+		details[k] = v
+	}
+
+	detailsJSON, _ := json.MarshalIndent(details, "", "  ")
+
+	// HTML formatting for Telegram
+	// Message text + collapsible JSON block (using fixed-width code block)
+	// Note: Telegram doesn't support native "collapsible" sections, but monospace blocks are standard.
+	// Users asked for "swapped field" - often meaning spoiler or just code block.
+	// Since Telegram doesn't have <details>, we'll use <pre> for JSON.
+	// To make it "hidden" by default we can use spoiler || ... || syntax but that's for text.
+	// Let's stick to clear text + preformatted JSON.
+
+	text := fmt.Sprintf("<b>[%s]</b> %s\n<pre><code class=\"language-json\">%s</code></pre>",
+		level,
+		message,
+		string(detailsJSON),
+	)
+
+	payload := map[string]string{
+		"chat_id":    l.telegramNotifier.chatID,
+		"text":       text,
+		"parse_mode": "HTML",
+	}
+
+	payloadBytes, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+
+	url := fmt.Sprintf("https://api.telegram.org/bot%s/sendMessage", l.telegramNotifier.botToken)
+	resp, err := l.telegramNotifier.client.Post(url, "application/json", bytes.NewReader(payloadBytes))
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+
+	var result struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			MessageID int `json:"message_id"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil || !result.OK {
+		return ""
+	}
+
+	return fmt.Sprintf("%d", result.Result.MessageID)
 }
