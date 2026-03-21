@@ -26,6 +26,7 @@ type (
 		Infof(ctx context.Context, format string, args ...any)
 		Warnf(ctx context.Context, format string, args ...any)
 		Errorf(ctx context.Context, format string, args ...any)
+		Criticalf(ctx context.Context, format string, args ...any)
 		WithPrefix(k, v string) Logger
 		WithError(err error) Logger
 	}
@@ -113,6 +114,17 @@ func (l *logger) Errorf(ctx context.Context, format string, args ...any) {
 
 	sentryEventID := l.captureEvent(ctx, sentry.LevelError, fields, format, args...)
 	hawkEventID := l.captureEventHawk(ctx, "error", fields, format, args...)
+	l2.WithField(sentryID, sentryEventID).WithField(hawkID, hawkEventID).Errorf(format, args...)
+}
+
+func (l *logger) Criticalf(ctx context.Context, format string, args ...any) {
+	fields := l.getFieldsFromContext(ctx)
+	l2 := l.l.WithFields(fields)
+	fields = l2.Data
+
+	// Critical always sends to trace regardless of traceLevel
+	sentryEventID := l.captureEvent(ctx, sentry.LevelFatal, fields, format, args...)
+	hawkEventID := l.captureEventHawk(ctx, "critical", fields, format, args...)
 	l2.WithField(sentryID, sentryEventID).WithField(hawkID, hawkEventID).Errorf(format, args...)
 }
 
@@ -240,7 +252,8 @@ func (l *logger) captureEvent(
 	// Check if the log level meets the trace level threshold
 	// Lower numeric values in logrus mean more severe logs
 	// Only send if logLevel is at or more severe than traceLevel
-	if logLevel > l.traceLevel {
+	// Fatal/Critical always bypasses the traceLevel check
+	if level != sentry.LevelFatal && logLevel > l.traceLevel {
 		return ""
 	}
 
@@ -308,7 +321,8 @@ func (l *logger) captureEventHawk(
 	// Check if the log level meets the trace level threshold
 	// Lower numeric values in logrus mean more severe logs
 	// Only send if logLevel is at or more severe than traceLevel
-	if logLevel > l.traceLevel {
+	// Critical always bypasses the traceLevel check
+	if level != "critical" && logLevel > l.traceLevel {
 		return ""
 	}
 
