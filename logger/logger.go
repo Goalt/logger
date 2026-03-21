@@ -35,13 +35,13 @@ type (
 	}
 
 	logger struct {
-		l                  *logrus.Entry
-		env                string
-		releaseVersion     string
-		hawkCatcher        *hawk.Catcher
-		telegramNotifier   *telegramNotifier
-		traceLevel         logrus.Level
-		ctxFields          map[Field]any
+		l                *logrus.Entry
+		env              string
+		releaseVersion   string
+		hawkCatcher      *hawk.Catcher
+		telegramNotifier *telegramNotifier
+		traceLevel       logrus.Level
+		ctxFields        map[Field]any
 	}
 
 	telegramNotifier struct {
