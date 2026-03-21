@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"runtime"
-	"sort"
 	"sync"
 	"time"
 
@@ -428,37 +427,45 @@ func (l *logger) captureEventTelegram(
 
 	message := fmt.Sprintf(format, args...)
 
-	// Build context info from fields (sorted for consistent ordering)
-	keys := make([]string, 0, len(fields))
-	for k := range fields {
-		keys = append(keys, k)
+	// Build context info for JSON details
+	details := map[string]interface{}{
+		"env":     l.env,
+		"release": l.releaseVersion,
+		"level":   level,
 	}
-	sort.Strings(keys)
-
-	var extraParts []string
-	for _, k := range keys {
-		extraParts = append(extraParts, fmt.Sprintf("%s=%v", k, fields[k]))
+	for k, v := range fields {
+		details[k] = v
 	}
 
-	text := fmt.Sprintf("[%s] %s\nenv=%s release=%s", level, message, l.env, l.releaseVersion)
-	if len(extraParts) > 0 {
-		for _, part := range extraParts {
-			text += "\n" + part
-		}
-	}
+	detailsJSON, _ := json.MarshalIndent(details, "", "  ")
+
+	// HTML formatting for Telegram
+	// Message text + collapsible JSON block (using fixed-width code block)
+	// Note: Telegram doesn't support native "collapsible" sections, but monospace blocks are standard.
+	// Users asked for "swapped field" - often meaning spoiler or just code block.
+	// Since Telegram doesn't have <details>, we'll use <pre> for JSON.
+	// To make it "hidden" by default we can use spoiler || ... || syntax but that's for text.
+	// Let's stick to clear text + preformatted JSON.
+
+	text := fmt.Sprintf("<b>[%s]</b> %s\n<pre><code class=\"language-json\">%s</code></pre>",
+		level,
+		message,
+		string(detailsJSON),
+	)
 
 	payload := map[string]string{
-		"chat_id": l.telegramNotifier.chatID,
-		"text":    text,
+		"chat_id":    l.telegramNotifier.chatID,
+		"text":       text,
+		"parse_mode": "HTML",
 	}
 
-	body, err := json.Marshal(payload)
+	payloadBytes, err := json.Marshal(payload)
 	if err != nil {
 		return ""
 	}
 
 	url := fmt.Sprintf("https://api.telegram.org/bot%s/sendMessage", l.telegramNotifier.botToken)
-	resp, err := l.telegramNotifier.client.Post(url, "application/json", bytes.NewReader(body))
+	resp, err := l.telegramNotifier.client.Post(url, "application/json", bytes.NewReader(payloadBytes))
 	if err != nil {
 		return ""
 	}
